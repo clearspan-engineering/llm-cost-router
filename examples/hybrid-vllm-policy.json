@@ -1,0 +1,153 @@
+{
+  "version": "1.0",
+  "listenAddr": ":8080",
+  "ledgerPath": "/var/log/llm-cost-router/focus-ledger.ndjson",
+  "defaultFrontierBackend": "frontier-openai-gpt4o",
+  "cache": {
+    "enabled": true,
+    "ttlSeconds": 300,
+    "maxEntries": 2048,
+    "onlyZeroTemp": true
+  },
+  "healthCheck": {
+    "intervalSeconds": 10,
+    "timeoutSeconds": 3,
+    "cooldownSeconds": 30,
+    "failureThreshold": 2
+  },
+  "backends": [
+    {
+      "id": "vllm-llama3-local",
+      "type": "local_vllm",
+      "provider": "vllm",
+      "baseUrl": "http://vllm-llama3.ai-inference.svc.cluster.local:8000",
+      "metricsUrl": "http://vllm-llama3.ai-inference.svc.cluster.local:8000/metrics",
+      "model": "meta-llama/Llama-3.1-8B-Instruct",
+      "inputCostPer1M": 0.12,
+      "outputCostPer1M": 0.18,
+      "priority": 10,
+      "timeoutSeconds": 30,
+      "maxKVCachePct": 85.0,
+      "maxWaitingQueue": 16,
+      "allowInsecureHttp": true
+    },
+    {
+      "id": "frontier-gemini-flash",
+      "type": "frontier",
+      "provider": "gemini",
+      "baseUrl": "https://generativelanguage.googleapis.com/v1beta/openai",
+      "model": "gemini-2.5-flash",
+      "apiKeyEnv": "GEMINI_API_KEY",
+      "inputCostPer1M": 0.30,
+      "outputCostPer1M": 2.50,
+      "priority": 50,
+      "timeoutSeconds": 45
+    },
+    {
+      "id": "frontier-openai-gpt4o",
+      "type": "frontier",
+      "provider": "openai",
+      "baseUrl": "https://api.openai.com/v1",
+      "model": "gpt-4o",
+      "apiKeyEnv": "OPENAI_API_KEY",
+      "inputCostPer1M": 2.50,
+      "outputCostPer1M": 10.00,
+      "priority": 100,
+      "timeoutSeconds": 60
+    },
+    {
+      "id": "frontier-claude-sonnet",
+      "type": "frontier",
+      "provider": "anthropic",
+      "baseUrl": "https://api.anthropic.com/v1",
+      "model": "claude-sonnet-4-20250514",
+      "apiKeyEnv": "ANTHROPIC_API_KEY",
+      "authHeader": "x-api-key",
+      "authPrefix": "",
+      "inputCostPer1M": 3.00,
+      "outputCostPer1M": 15.00,
+      "priority": 110,
+      "timeoutSeconds": 60
+    }
+  ],
+  "routes": [
+    {
+      "name": "fast-short-prompt-hybrid",
+      "modelAlias": "enterprise-fast",
+      "tier": "fast",
+      "maxPromptTokens": 8192,
+      "primaryBackend": "vllm-llama3-local",
+      "fallbackBackends": [
+        "frontier-gemini-flash",
+        "frontier-openai-gpt4o"
+      ],
+      "enableSpillover": true
+    },
+    {
+      "name": "fast-default-hybrid",
+      "modelAlias": "enterprise-fast",
+      "primaryBackend": "vllm-llama3-local",
+      "fallbackBackends": [
+        "frontier-gemini-flash",
+        "frontier-openai-gpt4o"
+      ],
+      "enableSpillover": true
+    },
+    {
+      "name": "reasoning-frontier",
+      "modelAlias": "enterprise-reasoning",
+      "tier": "reasoning",
+      "primaryBackend": "frontier-openai-gpt4o",
+      "fallbackBackends": [
+        "frontier-claude-sonnet",
+        "vllm-llama3-local"
+      ],
+      "enableSpillover": false
+    },
+    {
+      "name": "reasoning-default",
+      "modelAlias": "enterprise-reasoning",
+      "primaryBackend": "frontier-openai-gpt4o",
+      "fallbackBackends": [
+        "frontier-gemini-flash",
+        "vllm-llama3-local"
+      ],
+      "enableSpillover": false
+    },
+    {
+      "name": "wildcard-fallback",
+      "modelAlias": "*",
+      "primaryBackend": "vllm-llama3-local",
+      "fallbackBackends": [
+        "frontier-gemini-flash"
+      ],
+      "enableSpillover": true
+    }
+  ],
+  "tenants": [
+    {
+      "id": "tenant-platform",
+      "name": "Platform Engineering",
+      "costCenter": "CC-4100-PLATFORM",
+      "apiKeyEnv": "ROUTER_KEY_PLATFORM",
+      "hourlyBudgetUsd": 25.0,
+      "dailyBudgetUsd": 250.0,
+      "hourlyTokenLimit": 5000000,
+      "dailyTokenLimit": 50000000,
+      "softThresholdPct": 80.0,
+      "downgradeTo": "vllm-llama3-local"
+    },
+    {
+      "id": "tenant-analytics",
+      "name": "FinOps & Data Science",
+      "costCenter": "CC-4200-ANALYTICS",
+      "apiKeyEnv": "ROUTER_KEY_ANALYTICS",
+      "hourlyBudgetUsd": 10.0,
+      "dailyBudgetUsd": 100.0,
+      "hourlyTokenLimit": 2000000,
+      "dailyTokenLimit": 20000000,
+      "softThresholdPct": 80.0,
+      "downgradeTo": "vllm-llama3-local"
+    }
+  ]
+}

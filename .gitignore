@@ -1,0 +1,6 @@
+bin/
+*.jsonl
+*.ndjson
+*.out
+coverage.txt
+.DS_Store
